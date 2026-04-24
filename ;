@@ -1,0 +1,79 @@
+const std = @import("std");
+const Io = std.Io;
+
+const cracker = @import("cracker");
+
+const Result = struct {
+    buf: [32]u8,
+    len: u8,
+};
+
+const ALPHABET = "abcdefghijklmnopqrstuvwxyz";
+
+pub fn main() !void {}
+
+// pub fn crack(target: []const u8, start: u64, end: u64, result: *Result) !void {}
+//
+
+pub fn crack(target: []const u8, candidate_len: u8, start: u64, end: u64, result: *Result) void {
+    for (start..end) |i| {
+        if (i & 0xFFFF == 0 and result.len != 0) {
+            std.debug.print("result found. stopping.\n", .{});
+            return;
+        }
+
+        // upper bounding this to 32 chars to avoid heap allocations
+        var buf: [32]u8 = undefined;
+        string_from_int(i, ALPHABET, buf[buf.len - candidate_len ..]);
+        const trimmed = buf[buf.len - candidate_len ..];
+
+        var out: [std.crypto.hash.sha2.Sha256.digest_length]u8 = undefined;
+        std.crypto.hash.sha2.Sha256.hash(trimmed, &out, .{});
+
+        if (std.mem.eql(u8, &out, target)) {
+            std.debug.print("found: {s}\n", .{trimmed});
+            result.buf = buf;
+            result.len = buf.len;
+            return;
+        }
+    }
+}
+
+pub fn string_from_int(index: u64, alphabet: []const u8, buf: []u8) void {
+    // treats i as number in base of alphabet.len
+    // writes back to buf to avoid memory-reallocation
+    var cur = index;
+    var pos = buf.len;
+    while (pos > 0) {
+        pos -= 1;
+        buf[pos] = alphabet[cur % alphabet.len];
+        cur /= alphabet.len;
+    }
+}
+
+test "string_from_int" {
+    const alphabet = "abc";
+    var buf: [3]u8 = undefined;
+    string_from_int(1, alphabet, &buf);
+    std.debug.assert(std.mem.eql(u8, &buf, "aab"));
+}
+
+test "crack" {
+    var result = Result{
+        .buf = undefined,
+        .len = 0,
+    };
+    const target = "abz";
+    var out: [std.crypto.hash.sha2.Sha256.digest_length]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(target, &out, .{});
+
+    const max = std.math.pow(u64, ALPHABET.len, target.len);
+
+    crack(&out, target.len, 0, max, &result);
+
+    if (result.len != 0) {
+        std.debug.print("found: {s}\n", .{result.buf});
+    } else {
+        std.debug.print("not found\n", .{});
+    }
+}
